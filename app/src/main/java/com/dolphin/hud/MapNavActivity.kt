@@ -9,6 +9,7 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
@@ -17,6 +18,7 @@ import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import org.json.JSONObject
 import kotlin.math.abs
 
 /**
@@ -31,12 +33,19 @@ class MapNavActivity : Activity() {
 
     private lateinit var webView: WebView
     private var locationManager: LocationManager? = null
+    private var btClient: BtClient? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    @Volatile
+    private var lastCarPosAtMs = 0L
     private var lastHeading = 0f
     private var lastSentAtMs = 0L
     private var lastSentHeading = -999f
 
     private val locationListener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
+            // 车机端（DolphinRange 1.5.7+）正在推经纬度时优先用车机的，手机 GPS 只做兜底。
+            if (System.currentTimeMillis() - lastCarPosAtMs < CAR_FRESH_MS) return
             // 4 km/h 以上用 GPS 航向，静止/低速保持上一航向，箭头不乱跳。
             val speedMs = if (location.hasSpeed()) location.speed else 0f
             if (location.hasBearing() && speedMs >= MIN_HEADING_SPEED_MS) {
@@ -105,6 +114,7 @@ class MapNavActivity : Activity() {
         }
 
         startLocationIfPermitted()
+        startCarBridge()
     }
 
     override fun onResume() {
@@ -114,8 +124,49 @@ class MapNavActivity : Activity() {
 
     override fun onDestroy() {
         runCatching { locationManager?.removeUpdates(locationListener) }
+        btClient?.stop()
+        btClient = null
         webView.destroy()
         super.onDestroy()
+    }
+
+    /**
+     * 连上车机端 HUD 蓝牙：DolphinRange 1.5.7+ 会在同一行 JSON 里带上
+     * 高德广播给的经纬度/航向/车速，地图优先用这份车机定位（天线在车外，
+     * 隧道和高架下比手机 GPS 稳）；没连上或老版本车机时退回手机 GPS。
+     * 没存车机 MAC 或没蓝牙权限时静默跳过，不影响纯手机地图模式。
+     */
+    private fun startCarBridge() {
+        val prefs = getSharedPreferences(MainActivity.PREFS_NAME, MODE_PRIVATE)
+        val mac = prefs.getString(MainActivity.KEY_MAC, null)
+        if (mac.isNullOrBlank()) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        btClient = BtClient(
+            macAddress = mac,
+            onLine = { line -> mainHandler.post { handleCarLine(line) } },
+            onDisconnected = { }
+        ).also { it.start() }
+    }
+
+    private fun handleCarLine(line: String) {
+        val json = runCatching { JSONObject(line) }.getOrNull() ?: return
+        if (!json.has("lat") || !json.has("lng")) return
+        val lat = json.optDouble("lat", 0.0)
+        val lng = json.optDouble("lng", 0.0)
+        if (lat == 0.0 || lng == 0.0) return
+        val heading = json.optInt("heading", -1).takeIf { it in 0..359 }
+            ?.toFloat() ?: lastHeading
+        val speedKmh = json.optDouble("speed", Double.NaN)
+            .takeIf { it.isFinite() }?.toFloat() ?: 0f
+        lastHeading = heading
+        lastCarPosAtMs = System.currentTimeMillis()
+        val js = "window.__nativeUpdate && window.__nativeUpdate($lng,$lat,$heading,$speedKmh)"
+        webView.evaluateJavascript(js, null)
     }
 
     private fun startLocationIfPermitted() {
@@ -193,6 +244,7 @@ class MapNavActivity : Activity() {
     private companion object {
         const val REQUEST_LOCATION = 2001
         const val SEND_INTERVAL_MS = 250L
+        const val CAR_FRESH_MS = 5_000L
         const val MIN_HEADING_SPEED_MS = 1.1f // ≈4 km/h
     }
 }
