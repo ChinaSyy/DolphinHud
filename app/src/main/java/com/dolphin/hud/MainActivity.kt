@@ -250,6 +250,9 @@ class MainActivity : Activity() {
             hudView.navNextRoad = json.optString("nextRoad").ifBlank { null }
             hudView.navCurRoad = json.optString("curRoad").ifBlank { null }
             hudView.navSpeedLimit = json.optInt("speedLimit", 0).takeIf { it > 0 }
+            hudView.navHeading = json.optInt("heading", -1).takeIf { it in 0..359 }
+            hudView.navCameraDistM = json.optInt("cameraDist", 0).takeIf { it > 0 }
+            hudView.navCameraSpeed = json.optInt("cameraSpeed", 0).takeIf { it > 0 }
             hudView.navNavigating = json.optInt("navType", 0) == 1
             hasNav = true
             lastNavAtElapsedMs = SystemClock.elapsedRealtime()
@@ -359,6 +362,9 @@ class MainActivity : Activity() {
         hudView.navCurRoad = null
         hudView.navSpeedLimit = null
         hudView.navNavigating = false
+        hudView.navHeading = null
+        hudView.navCameraDistM = null
+        hudView.navCameraSpeed = null
     }
 
     private fun showNoData() {

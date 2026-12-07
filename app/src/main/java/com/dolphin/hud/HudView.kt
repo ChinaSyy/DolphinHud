@@ -24,6 +24,9 @@ class HudView(context: android.content.Context) : View(context) {
     var navCurRoad: String? = null
     var navSpeedLimit: Int? = null
     var navNavigating: Boolean = false
+    var navHeading: Int? = null
+    var navCameraDistM: Int? = null
+    var navCameraSpeed: Int? = null
 
     private val bigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = GREEN
@@ -102,6 +105,14 @@ class HudView(context: android.content.Context) : View(context) {
     }
 
     private fun buildNavLine(): String {
+        val headingText = navHeading?.let { "${headingArrow(it)} " } ?: ""
+        val cameraDist = navCameraDistM
+        val cameraSpeed = navCameraSpeed
+        val cameraText = if (cameraDist != null && cameraSpeed != null) {
+            " · 测速${cameraSpeed}还有${formatDistance(cameraDist)}"
+        } else {
+            ""
+        }
         if (navNavigating && navArrow != null) {
             val arrowText = when (navArrow) {
                 1 -> "← 左转"
@@ -115,14 +126,29 @@ class HudView(context: android.content.Context) : View(context) {
             }
             val distText = navSegDistM?.let { "${formatDistance(it)} 后 " } ?: ""
             val roadText = navNextRoad?.let { "进入$it" } ?: ""
-            return "$distText$arrowText$roadText".trim()
+            return "$headingText$distText$arrowText$roadText$cameraText".trim()
         }
         val road = navCurRoad
         if (!road.isNullOrBlank()) {
             val limitText = navSpeedLimit?.let { " · 限速$it" } ?: ""
-            return "巡航 · $road$limitText"
+            return "${headingText}巡航 · $road$limitText$cameraText".trim()
         }
-        return ""
+        return "$headingText$cameraText".trim()
+    }
+
+    /** 航向角转八向箭头：0=北、90=东、180=南、270=西。 */
+    private fun headingArrow(degrees: Int): String {
+        val d = ((degrees % 360) + 360) % 360
+        return when (d) {
+            in 0..22, in 338..359 -> "↑"
+            in 23..67 -> "↗"
+            in 68..112 -> "→"
+            in 113..157 -> "↘"
+            in 158..202 -> "↓"
+            in 203..247 -> "↙"
+            in 248..292 -> "←"
+            else -> "↖"
+        }
     }
 
     private fun formatDistance(meters: Int): String =
