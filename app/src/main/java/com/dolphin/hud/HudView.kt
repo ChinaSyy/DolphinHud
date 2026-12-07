@@ -43,6 +43,10 @@ class HudView(context: android.content.Context) : View(context) {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.defaultFromStyle(Typeface.NORMAL)
     }
+    private val arrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = GREEN
+    }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -70,10 +74,35 @@ class HudView(context: android.content.Context) : View(context) {
         canvas.drawText(text, w / 2f, baseline, bigPaint)
 
         if (speedKmh != null) {
-            val navLine = buildNavLine()
-            if (navLine.isNotBlank()) {
+            val navText = buildNavText()
+            val arrowAngle = navArrowAngle()
+            if (navText.isNotBlank() || arrowAngle != null) {
                 smallPaint.textSize = min(h * 0.065f, w * 0.045f)
-                canvas.drawText(navLine, w / 2f, h * 0.72f, smallPaint)
+                val textWidth = if (navText.isNotBlank()) {
+                    smallPaint.textAlign = Paint.Align.LEFT
+                    smallPaint.measureText(navText)
+                } else {
+                    0f
+                }
+                val arrowSize = smallPaint.textSize * 1.5f
+                val gap = if (arrowAngle != null && textWidth > 0f) arrowSize * 0.35f else 0f
+                val totalWidth = (if (arrowAngle != null) arrowSize else 0f) + gap + textWidth
+                var x = w / 2f - totalWidth / 2f
+                val baseline = h * 0.72f
+                if (arrowAngle != null) {
+                    drawArrow(
+                        canvas,
+                        x + arrowSize / 2f,
+                        baseline - smallPaint.textSize * 0.35f,
+                        arrowSize,
+                        arrowAngle
+                    )
+                    x += arrowSize + gap
+                }
+                if (textWidth > 0f) {
+                    canvas.drawText(navText, x, baseline, smallPaint)
+                    smallPaint.textAlign = Paint.Align.CENTER
+                }
             }
         }
 
@@ -104,51 +133,85 @@ class HudView(context: android.content.Context) : View(context) {
         )
     }
 
-    private fun buildNavLine(): String {
-        val headingText = navHeading?.let { "${headingArrow(it)} " } ?: ""
-        val cameraDist = navCameraDistM
-        val cameraSpeed = navCameraSpeed
-        val cameraText = if (cameraDist != null && cameraSpeed != null) {
-            " · 测速${cameraSpeed}还有${formatDistance(cameraDist)}"
-        } else {
-            ""
-        }
+    /**
+     * 导航行的文字部分（不带箭头）：箭头本身由 [drawArrow] 按类别画成图形，
+     * 和车机高德的转向图标是一个逻辑（广播只给图标编号，没有图片文件）。
+     */
+    private fun buildNavText(): String {
+        val cameraText = cameraAlertText()
         if (navNavigating && navArrow != null) {
             val arrowText = when (navArrow) {
-                1 -> "← 左转"
-                2 -> "→ 右转"
-                3 -> "↩ 掉头"
+                1 -> "左转"
+                2 -> "右转"
+                3 -> "掉头"
                 4 -> "靠左"
                 5 -> "靠右"
                 6 -> "左前方"
                 7 -> "右前方"
-                else -> "↑ 直行"
+                else -> "直行"
             }
-            val distText = navSegDistM?.let { "${formatDistance(it)} 后 " } ?: ""
+            val distText = navSegDistM?.let { "${formatDistance(it)}后 " } ?: ""
             val roadText = navNextRoad?.let { "进入$it" } ?: ""
-            return "$headingText$distText$arrowText$roadText$cameraText".trim()
+            return "$distText$arrowText$roadText$cameraText".trim()
         }
         val road = navCurRoad
         if (!road.isNullOrBlank()) {
             val limitText = navSpeedLimit?.let { " · 限速$it" } ?: ""
-            return "${headingText}巡航 · $road$limitText$cameraText".trim()
+            return "巡航 · $road$limitText$cameraText".trim()
         }
-        return "$headingText$cameraText".trim()
+        return cameraText.trim()
     }
 
-    /** 航向角转八向箭头：0=北、90=东、180=南、270=西。 */
-    private fun headingArrow(degrees: Int): String {
-        val d = ((degrees % 360) + 360) % 360
-        return when (d) {
-            in 0..22, in 338..359 -> "↑"
-            in 23..67 -> "↗"
-            in 68..112 -> "→"
-            in 113..157 -> "↘"
-            in 158..202 -> "↓"
-            in 203..247 -> "↙"
-            in 248..292 -> "←"
-            else -> "↖"
+    private fun cameraAlertText(): String {
+        val dist = navCameraDistM
+        val speed = navCameraSpeed
+        return if (dist != null && speed != null) {
+            " · 测速${speed}还有${formatDistance(dist)}"
+        } else {
+            ""
         }
+    }
+
+    /** 图形箭头的角度：导航时按转向类别，巡航时按车头航向；都没有返回 null。 */
+    private fun navArrowAngle(): Float? {
+        if (navNavigating && navArrow != null) {
+            return when (navArrow) {
+                1 -> -90f   // 左转
+                2 -> 90f    // 右转
+                3 -> 180f   // 掉头
+                4 -> -30f   // 靠左
+                5 -> 30f    // 靠右
+                6 -> -45f   // 左前方
+                7 -> 45f    // 右前方
+                else -> 0f  // 直行
+            }
+        }
+        return navHeading?.toFloat()
+    }
+
+    /** 画一个向上为基准的填充箭头，按 [angleDeg] 旋转（顺时针为正）。 */
+    private fun drawArrow(
+        canvas: Canvas,
+        centerX: Float,
+        centerY: Float,
+        size: Float,
+        angleDeg: Float
+    ) {
+        canvas.save()
+        canvas.translate(centerX, centerY)
+        canvas.rotate(angleDeg)
+        val path = android.graphics.Path().apply {
+            moveTo(0f, -size * 0.5f)
+            lineTo(size * 0.42f, size * 0.05f)
+            lineTo(size * 0.17f, size * 0.05f)
+            lineTo(size * 0.17f, size * 0.5f)
+            lineTo(-size * 0.17f, size * 0.5f)
+            lineTo(-size * 0.17f, size * 0.05f)
+            lineTo(-size * 0.42f, size * 0.05f)
+            close()
+        }
+        canvas.drawPath(path, arrowPaint)
+        canvas.restore()
     }
 
     private fun formatDistance(meters: Int): String =
