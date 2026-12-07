@@ -18,6 +18,12 @@ class HudView(context: android.content.Context) : View(context) {
     var overspeed: Boolean = false
     var overspeedThresholdKmh: Int = 120
     var statusHint: String? = null
+    var navArrow: Int? = null
+    var navSegDistM: Int? = null
+    var navNextRoad: String? = null
+    var navCurRoad: String? = null
+    var navSpeedLimit: Int? = null
+    var navNavigating: Boolean = false
 
     private val bigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = GREEN
@@ -61,6 +67,14 @@ class HudView(context: android.content.Context) : View(context) {
         canvas.drawText(text, w / 2f, baseline, bigPaint)
 
         if (speedKmh != null) {
+            val navLine = buildNavLine()
+            if (navLine.isNotBlank()) {
+                smallPaint.textSize = min(h * 0.065f, w * 0.045f)
+                canvas.drawText(navLine, w / 2f, h * 0.72f, smallPaint)
+            }
+        }
+
+        if (speedKmh != null) {
             smallPaint.textSize = min(h * 0.09f, w * 0.06f)
             val socText = socPct?.let { "SOC ${it.roundToInt()}%" } ?: "SOC --"
             canvas.drawText(
@@ -86,6 +100,34 @@ class HudView(context: android.content.Context) : View(context) {
             hintPaint
         )
     }
+
+    private fun buildNavLine(): String {
+        if (navNavigating && navArrow != null) {
+            val arrowText = when (navArrow) {
+                1 -> "← 左转"
+                2 -> "→ 右转"
+                3 -> "↩ 掉头"
+                4 -> "靠左"
+                5 -> "靠右"
+                6 -> "左前方"
+                7 -> "右前方"
+                else -> "↑ 直行"
+            }
+            val distText = navSegDistM?.let { "${formatDistance(it)} 后 " } ?: ""
+            val roadText = navNextRoad?.let { "进入$it" } ?: ""
+            return "$distText$arrowText$roadText".trim()
+        }
+        val road = navCurRoad
+        if (!road.isNullOrBlank()) {
+            val limitText = navSpeedLimit?.let { " · 限速$it" } ?: ""
+            return "巡航 · $road$limitText"
+        }
+        return ""
+    }
+
+    private fun formatDistance(meters: Int): String =
+        if (meters < 1000) "${meters}米"
+        else String.format(java.util.Locale.US, "%.1f公里", meters / 1000f)
 
     private companion object {
         const val GREEN = 0xFF39FF14.toInt()

@@ -40,6 +40,12 @@ class MainActivity : Activity() {
     @Volatile
     private var lastSpeedAtElapsedMs = 0L
 
+    @Volatile
+    private var hasNav = false
+
+    @Volatile
+    private var lastNavAtElapsedMs = 0L
+
     private var thresholdKmh = DEFAULT_THRESHOLD_KMH
     private var staleTickerPosted = false
 
@@ -59,6 +65,11 @@ class MainActivity : Activity() {
                 hudView.speedKmh = null
                 hudView.socPct = null
                 hudView.statusHint = "等待车机数据…"
+                hudView.invalidate()
+            }
+            if (hasNav && SystemClock.elapsedRealtime() - lastNavAtElapsedMs > STALE_MS) {
+                hasNav = false
+                clearNavFields()
                 hudView.invalidate()
             }
             mainHandler.postDelayed(this, STALE_TICK_MS)
@@ -191,6 +202,8 @@ class MainActivity : Activity() {
                 mainHandler.post {
                     if (hasSpeed) {
                         hasSpeed = false
+                        hasNav = false
+                        clearNavFields()
                         hudView.speedKmh = null
                         hudView.socPct = null
                         hudView.statusHint = "蓝牙已断开，正在重连…"
@@ -230,6 +243,16 @@ class MainActivity : Activity() {
         } else {
             // 车机明确说当前没有车速（数据源已断），立刻变灰，不等超时。
             showNoData()
+        }
+        if (json.has("navArrow") && !json.isNull("navArrow")) {
+            hudView.navArrow = json.optInt("navArrow")
+            hudView.navSegDistM = json.optInt("segDist", 0).takeIf { it > 0 }
+            hudView.navNextRoad = json.optString("nextRoad").ifBlank { null }
+            hudView.navCurRoad = json.optString("curRoad").ifBlank { null }
+            hudView.navSpeedLimit = json.optInt("speedLimit", 0).takeIf { it > 0 }
+            hudView.navNavigating = json.optInt("navType", 0) == 1
+            hasNav = true
+            lastNavAtElapsedMs = SystemClock.elapsedRealtime()
         }
         if (json.has("soc") && !json.isNull("soc")) {
             val soc = json.optDouble("soc", Double.NaN)
@@ -329,8 +352,19 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun clearNavFields() {
+        hudView.navArrow = null
+        hudView.navSegDistM = null
+        hudView.navNextRoad = null
+        hudView.navCurRoad = null
+        hudView.navSpeedLimit = null
+        hudView.navNavigating = false
+    }
+
     private fun showNoData() {
         hasSpeed = false
+        hasNav = false
+        clearNavFields()
         hudView.speedKmh = null
         hudView.statusHint = "等待车机数据…"
     }
