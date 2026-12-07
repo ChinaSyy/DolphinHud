@@ -48,7 +48,7 @@ class HudView(context: android.content.Context) : View(context) {
             overspeed -> RED
             else -> GREEN
         }
-        var size = h * 0.60f
+        var size = h * 0.68f
         bigPaint.textSize = size
         val measured = bigPaint.measureText(text)
         val maxWidth = w * 0.92f
@@ -60,11 +60,11 @@ class HudView(context: android.content.Context) : View(context) {
         val baseline = h * 0.52f - (fm.ascent + fm.descent) / 2f
         canvas.drawText(text, w / 2f, baseline, bigPaint)
 
-        val soc = socPct
-        if (soc != null) {
+        if (speedKmh != null) {
             smallPaint.textSize = min(h * 0.09f, w * 0.06f)
+            val socText = socPct?.let { "SOC ${it.roundToInt()}%" } ?: "SOC --"
             canvas.drawText(
-                "SOC ${soc.roundToInt()}%",
+                "km/h · $socText",
                 w / 2f,
                 h * 0.86f,
                 smallPaint
@@ -80,7 +80,7 @@ class HudView(context: android.content.Context) : View(context) {
         hintPaint.color = Color.parseColor("#333333")
         hintPaint.textSize = min(h * 0.045f, w * 0.03f)
         canvas.drawText(
-            "超速阈值 $overspeedThresholdKmh · 长按调整",
+            "超速阈值 ${if (overspeedThresholdKmh == 0) "关闭" else overspeedThresholdKmh.toString()} · 长按调整",
             w / 2f,
             h * 0.97f,
             hintPaint

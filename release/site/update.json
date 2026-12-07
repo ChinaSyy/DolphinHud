@@ -1,8 +1,8 @@
 {
-  "versionCode": 2,
-  "versionName": "1.0.1",
-  "apkUrl": "https://github.com/ChinaSyy/DolphinHud/releases/download/v1.0.1/DolphinHud-v1.0.1.apk",
-  "sha256": "c07b18cab76cf27c27335befbdbc7485651dcc38f74f0c7ff55504227a89a96b",
-  "sizeBytes": 2461035,
-  "notes": "1. 改为正向显示，去掉镜像，放在仪表台直接看屏幕\n2. 其余同 1.0.0：变化即发低延迟推送、断线自动重连、超速变红、在线更新"
+  "versionCode": 3,
+  "versionName": "1.0.2",
+  "apkUrl": "https://github.com/ChinaSyy/DolphinHud/releases/download/v1.0.2/DolphinHud-v1.0.2.apk",
+  "sha256": "0c5b23030fc86397d2cf71b726c5edca3700497fd8cc6f3f1b3fa817f5eaa924",
+  "sizeBytes": 2461379,
+  "notes": "1. 修复在线更新查不到清单：补上 INTERNET 权限（1.0.1 缺失此权限，更新永远失败）\n2. 连接前先取消蓝牙发现，连接更快更稳\n3. 超速阈值可长按关掉（0=关闭）；副行补 km/h 单位，字号加大\n4. 其余同 1.0.1：正向显示直接看、变化即发低延迟推送"
 }

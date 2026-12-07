@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <!-- 在线更新安装自己下载的 APK；未在系统里允许时会引导去设置页。 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- 在线更新要查清单并下载 APK（没有它 HttpURLConnection 会被系统拒绝）。 -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:icon="@android:drawable/ic_menu_compass"
@@ -17,6 +19,7 @@
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:exported="true"
+            android:launchMode="singleTask"
             android:screenOrientation="sensorLandscape">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

@@ -82,6 +82,8 @@ class BtClient(
             val adapter = BluetoothAdapter.getDefaultAdapter() ?: return null
             @Suppress("DEPRECATION")
             val device = adapter.getRemoteDevice(macAddress)
+            // 发现中连接经典蓝牙更慢也更容易失败，连之前先停掉发现。
+            runCatching { adapter.cancelDiscovery() }
             val candidate = device.createRfcommSocketToServiceRecord(SPP_UUID)
             candidate.connect()
             candidate

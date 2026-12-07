@@ -216,7 +216,7 @@ class MainActivity : Activity() {
             if (value.isFinite()) {
                 val speed = value.toFloat()
                 hudView.speedKmh = speed
-                hudView.overspeed = speed > thresholdKmh.toFloat()
+                hudView.overspeed = thresholdKmh > 0 && speed > thresholdKmh.toFloat()
                 hasSpeed = true
                 lastSpeedAtElapsedMs = SystemClock.elapsedRealtime()
                 if (!updateDownloading) {
@@ -336,12 +336,12 @@ class MainActivity : Activity() {
     }
 
     private fun cycleThreshold() {
-        val options = intArrayOf(60, 80, 100, 120, 150, 180)
+        val options = intArrayOf(60, 80, 100, 120, 150, 180, 0)
         val next = options.firstOrNull { it > thresholdKmh } ?: options.first()
         thresholdKmh = next
         prefs.edit().putInt(KEY_THRESHOLD, next).apply()
         hudView.overspeedThresholdKmh = next
-        hudView.speedKmh?.let { hudView.overspeed = it > next.toFloat() }
+        hudView.speedKmh?.let { hudView.overspeed = next > 0 && it > next.toFloat() }
         hudView.invalidate()
     }
 
