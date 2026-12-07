@@ -9,8 +9,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * 黑底大数字绘制。整个 View 被 MainActivity 设了 scaleX=-1 镜像，
- * 所以文字画出来在挡风玻璃反射里才是正的。
+ * 黑底大数字绘制，正向显示，放在仪表台上直接看屏幕即可。
  */
 class HudView(context: android.content.Context) : View(context) {
 

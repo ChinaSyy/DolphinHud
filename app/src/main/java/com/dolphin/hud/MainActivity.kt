@@ -24,7 +24,7 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * 旧手机当 HUD：横屏全屏黑底大数字，整体镜像后贴前挡反射看。
+ * 旧手机当 HUD：横屏全屏黑底大数字，正向显示，放在仪表台上直接看。
  * 数据走蓝牙 SPP 由 BtClient 逐行推送，一行到达就刷一帧；超过 5 秒
  * 没收到带车速的行（或收到车机明确不含车速的行）立刻变灰显示 --。
  */
@@ -73,7 +73,6 @@ class MainActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         hudView = HudView(this).apply {
-            scaleX = -1f
             overspeedThresholdKmh = thresholdKmh
             statusHint = "正在准备…"
             setOnLongClickListener {

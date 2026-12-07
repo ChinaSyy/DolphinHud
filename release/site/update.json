@@ -1,8 +1,8 @@
 {
-  "versionCode": 1,
-  "versionName": "1.0.0",
-  "apkUrl": "https://github.com/ChinaSyy/DolphinHud/releases/download/v1.0.0/DolphinHud-v1.0.0.apk",
-  "sha256": "e8a87abc8fcd2b3a92ed421beffaecc2cbf51281e939a098ac7dbfa5eaf0e75b",
-  "sizeBytes": 3208900,
-  "notes": "1. 首个版本：旧手机蓝牙 SPP 接收车机车速，镜像大数字 HUD\n2. 变化即发低延迟推送，断线自动重连，数据过期立刻变灰\n3. 长按大数字调整超速阈值（默认 120 km/h）"
+  "versionCode": 2,
+  "versionName": "1.0.1",
+  "apkUrl": "https://github.com/ChinaSyy/DolphinHud/releases/download/v1.0.1/DolphinHud-v1.0.1.apk",
+  "sha256": "c07b18cab76cf27c27335befbdbc7485651dcc38f74f0c7ff55504227a89a96b",
+  "sizeBytes": 2461035,
+  "notes": "1. 改为正向显示，去掉镜像，放在仪表台直接看屏幕\n2. 其余同 1.0.0：变化即发低延迟推送、断线自动重连、超速变红、在线更新"
 }
