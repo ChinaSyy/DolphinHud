@@ -1,8 +1,8 @@
 {
-  "versionCode": 4,
-  "versionName": "1.0.3",
-  "apkUrl": "https://github.com/ChinaSyy/DolphinHud/releases/download/v1.0.3/DolphinHud-v1.0.3.apk",
-  "sha256": "54a8314764ed5504d1cdea1999e175c5bba9ef698e76f11469e8acd5e3bd9ee0",
-  "sizeBytes": 2461631,
-  "notes": "1. 更新下载走代理镜像兜底（直连/ghfast/gh-proxy 依次尝试），国内网络不再卡在 GitHub 直连\n2. 其余同 1.0.2：已补 INTERNET 权限、正向显示、连接前取消蓝牙发现、阈值可关"
+  "versionCode": 6,
+  "versionName": "1.2.0",
+  "apkUrl": "https://github.com/ChinaSyy/DolphinHud/releases/download/v1.2.0/DolphinHud-v1.2.0.apk",
+  "sha256": "206c21f7dd0403650dbba2fb18514e55dc49e4db3f4c0ed1e7f0882924f75c07",
+  "sizeBytes": 2512286,
+  "notes": "1. 新增地图模式（借鉴ESP32自行车导航方案）：高德JS路线规划+旋转地图+转向卡，需在设置里填你自己的高德Web端Key\n2. HUD导航行改大图形箭头（不再是文字箭头），含航向与测速提醒（需车机端 DolphinRange 1.5.7）\n3. 地图模式定位优先用车机广播经纬度，手机GPS兜底"
 }

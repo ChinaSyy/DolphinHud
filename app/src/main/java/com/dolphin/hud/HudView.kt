@@ -73,7 +73,30 @@ class HudView(context: android.content.Context) : View(context) {
         val baseline = h * 0.52f - (fm.ascent + fm.descent) / 2f
         canvas.drawText(text, w / 2f, baseline, bigPaint)
 
-        if (speedKmh != null) {
+        if (speedKmh != null && navNavigating && navArrow != null) {
+            // 导航时画大图形箭头（和车机高德转向图标一个逻辑），距离/路名在箭头右侧。
+            smallPaint.textSize = min(h * 0.075f, w * 0.05f)
+            val text = buildNavText(includeDirectionWord = false)
+            smallPaint.textAlign = Paint.Align.LEFT
+            val textWidth = if (text.isNotBlank()) smallPaint.measureText(text) else 0f
+            smallPaint.textAlign = Paint.Align.CENTER
+            val arrowSize = h * 0.20f
+            val gap = if (textWidth > 0f) arrowSize * 0.35f else 0f
+            val totalWidth = arrowSize + gap + textWidth
+            val startX = w / 2f - totalWidth / 2f
+            val centerY = h * 0.74f
+            drawArrow(canvas, startX + arrowSize / 2f, centerY, arrowSize, turnAngle(navArrow!!))
+            if (textWidth > 0f) {
+                smallPaint.textAlign = Paint.Align.LEFT
+                canvas.drawText(
+                    text,
+                    startX + arrowSize + gap,
+                    centerY + smallPaint.textSize * 0.35f,
+                    smallPaint
+                )
+                smallPaint.textAlign = Paint.Align.CENTER
+            }
+        } else if (speedKmh != null) {
             val navText = buildNavText()
             val arrowAngle = navArrowAngle()
             if (navText.isNotBlank() || arrowAngle != null) {
@@ -137,18 +160,22 @@ class HudView(context: android.content.Context) : View(context) {
      * 导航行的文字部分（不带箭头）：箭头本身由 [drawArrow] 按类别画成图形，
      * 和车机高德的转向图标是一个逻辑（广播只给图标编号，没有图片文件）。
      */
-    private fun buildNavText(): String {
+    private fun buildNavText(includeDirectionWord: Boolean = true): String {
         val cameraText = cameraAlertText()
         if (navNavigating && navArrow != null) {
-            val arrowText = when (navArrow) {
-                1 -> "左转"
-                2 -> "右转"
-                3 -> "掉头"
-                4 -> "靠左"
-                5 -> "靠右"
-                6 -> "左前方"
-                7 -> "右前方"
-                else -> "直行"
+            val arrowText = if (includeDirectionWord) {
+                when (navArrow) {
+                    1 -> "左转"
+                    2 -> "右转"
+                    3 -> "掉头"
+                    4 -> "靠左"
+                    5 -> "靠右"
+                    6 -> "左前方"
+                    7 -> "右前方"
+                    else -> "直行"
+                }
+            } else {
+                ""
             }
             val distText = navSegDistM?.let { "${formatDistance(it)}后 " } ?: ""
             val roadText = navNextRoad?.let { "进入$it" } ?: ""
@@ -175,18 +202,20 @@ class HudView(context: android.content.Context) : View(context) {
     /** 图形箭头的角度：导航时按转向类别，巡航时按车头航向；都没有返回 null。 */
     private fun navArrowAngle(): Float? {
         if (navNavigating && navArrow != null) {
-            return when (navArrow) {
-                1 -> -90f   // 左转
-                2 -> 90f    // 右转
-                3 -> 180f   // 掉头
-                4 -> -30f   // 靠左
-                5 -> 30f    // 靠右
-                6 -> -45f   // 左前方
-                7 -> 45f    // 右前方
-                else -> 0f  // 直行
-            }
+            return turnAngle(navArrow!!)
         }
         return navHeading?.toFloat()
+    }
+
+    private fun turnAngle(arrow: Int): Float = when (arrow) {
+        1 -> -90f   // 左转
+        2 -> 90f    // 右转
+        3 -> 180f   // 掉头
+        4 -> -30f   // 靠左
+        5 -> 30f    // 靠右
+        6 -> -45f   // 左前方
+        7 -> 45f    // 右前方
+        else -> 0f  // 直行
     }
 
     /** 画一个向上为基准的填充箭头，按 [angleDeg] 旋转（顺时针为正）。 */
