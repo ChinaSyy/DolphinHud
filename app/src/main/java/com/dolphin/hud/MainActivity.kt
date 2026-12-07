@@ -1,0 +1,288 @@
+package com.dolphin.hud
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.AlertDialog
+import android.bluetooth.BluetoothAdapter
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.view.WindowManager
+import org.json.JSONObject
+
+/**
+ * 旧手机当 HUD：横屏全屏黑底大数字，整体镜像后贴前挡反射看。
+ * 数据走蓝牙 SPP 由 BtClient 逐行推送，一行到达就刷一帧；超过 5 秒
+ * 没收到带车速的行（或收到车机明确不含车速的行）立刻变灰显示 --。
+ */
+class MainActivity : Activity() {
+
+    private lateinit var hudView: HudView
+    private lateinit var prefs: SharedPreferences
+    private var btClient: BtClient? = null
+
+    @Volatile
+    private var hasSpeed = false
+
+    @Volatile
+    private var lastSpeedAtElapsedMs = 0L
+
+    private var thresholdKmh = DEFAULT_THRESHOLD_KMH
+    private var staleTickerPosted = false
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private val staleTicker = object : Runnable {
+        override fun run() {
+            if (hasSpeed && SystemClock.elapsedRealtime() - lastSpeedAtElapsedMs > STALE_MS) {
+                hasSpeed = false
+                hudView.speedKmh = null
+                hudView.socPct = null
+                hudView.statusHint = "等待车机数据…"
+                hudView.invalidate()
+            }
+            mainHandler.postDelayed(this, STALE_TICK_MS)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        thresholdKmh = prefs.getInt(KEY_THRESHOLD, DEFAULT_THRESHOLD_KMH)
+
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        hudView = HudView(this).apply {
+            scaleX = -1f
+            overspeedThresholdKmh = thresholdKmh
+            statusHint = "正在准备…"
+            setOnLongClickListener {
+                cycleThreshold()
+                true
+            }
+            setOnClickListener {
+                when {
+                    !hasConnectPermission() -> openAppSettings()
+                    prefs.getString(KEY_MAC, null).isNullOrBlank() -> pickDevice()
+                }
+            }
+        }
+        setContentView(hudView)
+        enterImmersive()
+
+        if (needsConnectPermission() && !hasConnectPermission()) {
+            requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), REQUEST_BLUETOOTH)
+        } else {
+            startOrPick()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        enterImmersive()
+    }
+
+    override fun onDestroy() {
+        mainHandler.removeCallbacks(staleTicker)
+        staleTickerPosted = false
+        btClient?.stop()
+        btClient = null
+        super.onDestroy()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQUEST_BLUETOOTH) return
+        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+            startOrPick()
+        } else {
+            hudView.statusHint = "需要蓝牙连接权限：点一下屏幕去设置里允许"
+            hudView.invalidate()
+        }
+    }
+
+    private fun needsConnectPermission(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+    private fun hasConnectPermission(): Boolean {
+        if (!needsConnectPermission()) return true
+        return checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun startOrPick() {
+        val mac = prefs.getString(KEY_MAC, null)
+        if (mac.isNullOrBlank()) {
+            pickDevice()
+        } else {
+            startClient(mac)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun pickDevice() {
+        val devices = runCatching {
+            @Suppress("DEPRECATION")
+            val adapter = BluetoothAdapter.getDefaultAdapter()
+            adapter?.bondedDevices?.map { (it.name ?: "未知设备") to it.address }
+                ?.sortedBy { it.first }
+                ?.distinctBy { it.second }
+                ?.toList()
+        }.getOrNull().orEmpty()
+
+        if (devices.isEmpty()) {
+            hudView.statusHint = "未配对到车机：先在系统蓝牙里配对，点屏幕打开蓝牙设置"
+            hudView.invalidate()
+            return
+        }
+        hudView.statusHint = "请选择车机蓝牙"
+        hudView.invalidate()
+        val labels = devices.map { "${it.first}\n${it.second}" }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("选择车机蓝牙")
+            .setItems(labels) { _, which ->
+                val mac = devices[which].second
+                prefs.edit().putString(KEY_MAC, mac).apply()
+                startClient(mac)
+            }
+            .setNegativeButton("取消", null)
+            .setPositiveButton("打开蓝牙设置") { _, _ -> openBluetoothSettings() }
+            .show()
+    }
+
+    private fun startClient(mac: String) {
+        btClient?.stop()
+        hudView.statusHint = "正在连接车机…"
+        hudView.invalidate()
+        btClient = BtClient(
+            macAddress = mac,
+            onLine = { line -> handleLine(line) },
+            onDisconnected = {
+                mainHandler.post {
+                    if (hasSpeed) {
+                        hasSpeed = false
+                        hudView.speedKmh = null
+                        hudView.socPct = null
+                        hudView.statusHint = "蓝牙已断开，正在重连…"
+                        hudView.invalidate()
+                    }
+                }
+            }
+        ).also { it.start() }
+        if (!staleTickerPosted) {
+            staleTickerPosted = true
+            mainHandler.post(staleTicker)
+        }
+    }
+
+    private fun handleLine(line: String) {
+        val json = runCatching { JSONObject(line) }.getOrNull() ?: return
+        mainHandler.post { applyLine(json) }
+    }
+
+    private fun applyLine(json: JSONObject) {
+        if (json.has("speed") && !json.isNull("speed")) {
+            val value = json.optDouble("speed", Double.NaN)
+            if (value.isFinite()) {
+                val speed = value.toFloat()
+                hudView.speedKmh = speed
+                hudView.overspeed = speed > thresholdKmh.toFloat()
+                hasSpeed = true
+                lastSpeedAtElapsedMs = SystemClock.elapsedRealtime()
+                hudView.statusHint = null
+            } else {
+                showNoData()
+            }
+        } else {
+            // 车机明确说当前没有车速（数据源已断），立刻变灰，不等超时。
+            showNoData()
+        }
+        if (json.has("soc") && !json.isNull("soc")) {
+            val soc = json.optDouble("soc", Double.NaN)
+            hudView.socPct = if (soc.isFinite()) soc.toFloat() else null
+        } else {
+            hudView.socPct = null
+        }
+        hudView.invalidate()
+    }
+
+    private fun showNoData() {
+        hasSpeed = false
+        hudView.speedKmh = null
+        hudView.statusHint = "等待车机数据…"
+    }
+
+    private fun cycleThreshold() {
+        val options = intArrayOf(60, 80, 100, 120, 150, 180)
+        val next = options.firstOrNull { it > thresholdKmh } ?: options.first()
+        thresholdKmh = next
+        prefs.edit().putInt(KEY_THRESHOLD, next).apply()
+        hudView.overspeedThresholdKmh = next
+        hudView.speedKmh?.let { hudView.overspeed = it > next.toFloat() }
+        hudView.invalidate()
+    }
+
+    private fun openAppSettings() {
+        runCatching {
+            startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:$packageName")
+                )
+            )
+        }
+    }
+
+    private fun openBluetoothSettings() {
+        runCatching {
+            @Suppress("DEPRECATION")
+            startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun enterImmersive() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.insetsController?.let { controller ->
+                controller.hide(
+                    WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars()
+                )
+                controller.systemBarsBehavior =
+                    WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        } else {
+            window.decorView.systemUiVisibility =
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                    View.SYSTEM_UI_FLAG_FULLSCREEN or
+                    View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                    View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                    View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        }
+    }
+
+    private companion object {
+        const val PREFS_NAME = "dolphin_hud"
+        const val KEY_MAC = "mac"
+        const val KEY_THRESHOLD = "threshold"
+        const val DEFAULT_THRESHOLD_KMH = 120
+        const val REQUEST_BLUETOOTH = 1001
+        const val STALE_MS = 5_000L
+        const val STALE_TICK_MS = 250L
+    }
+}
