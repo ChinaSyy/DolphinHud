@@ -27,6 +27,14 @@
 
 前置：车机端推送随 DolphinRange 进程存活，建议同时开启车机端悬浮窗保活。
 
+## 在线更新
+
+与 DolphinRange 同款机制：启动时从 GitHub 仓库
+`ChinaSyy/DolphinHud` 的 `release/site/update.json`（依次尝试直连、
+ghfast、gh-proxy 三个镜像）读取最新版本，与本机 versionCode 比较；
+有新版时顶部提示「发现新版本，点屏幕更新」，点击后下载并校验
+大小/SHA-256，校验通过才调起系统安装器。查不到清单或无新版时静默。
+
 ## 构建
 
 与 DolphinRange 同级工程，复用同一套 Gradle/AGP/Kotlin 版本：

@@ -19,7 +19,9 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import androidx.core.content.FileProvider
 import org.json.JSONObject
+import java.io.File
 
 /**
  * 旧手机当 HUD：横屏全屏黑底大数字，整体镜像后贴前挡反射看。
@@ -40,6 +42,13 @@ class MainActivity : Activity() {
 
     private var thresholdKmh = DEFAULT_THRESHOLD_KMH
     private var staleTickerPosted = false
+
+    @Volatile
+    private var updateInfo: UpdateChecker.Info? = null
+
+    @Volatile
+    private var updateDownloading = false
+    private var pendingInstallFile: File? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -74,6 +83,7 @@ class MainActivity : Activity() {
             setOnClickListener {
                 when {
                     !hasConnectPermission() -> openAppSettings()
+                    updateInfo != null -> startUpdateDownload()
                     prefs.getString(KEY_MAC, null).isNullOrBlank() -> pickDevice()
                 }
             }
@@ -86,11 +96,17 @@ class MainActivity : Activity() {
         } else {
             startOrPick()
         }
+        checkForUpdateOnce()
     }
 
     override fun onResume() {
         super.onResume()
         enterImmersive()
+        // 用户刚从「允许安装未知应用」里回来就继续安装，不用再点一次。
+        pendingInstallFile?.let { file ->
+            pendingInstallFile = null
+            if (file.exists()) installApk(file)
+        }
     }
 
     override fun onDestroy() {
@@ -204,7 +220,11 @@ class MainActivity : Activity() {
                 hudView.overspeed = speed > thresholdKmh.toFloat()
                 hasSpeed = true
                 lastSpeedAtElapsedMs = SystemClock.elapsedRealtime()
-                hudView.statusHint = null
+                if (!updateDownloading) {
+                    hudView.statusHint = updateInfo?.let {
+                        "发现新版本 ${it.versionName}，点屏幕更新"
+                    }
+                }
             } else {
                 showNoData()
             }
@@ -219,6 +239,95 @@ class MainActivity : Activity() {
             hudView.socPct = null
         }
         hudView.invalidate()
+    }
+
+    /** 启动时在后台线程查一次清单；查不到或无新版都静默。 */
+    private fun checkForUpdateOnce() {
+        Thread {
+            val info = UpdateChecker.fetchLatest() ?: return@Thread
+            if (!UpdateChecker.isNewer(info, UpdateChecker.currentVersionCode(this))) return@Thread
+            updateInfo = info
+            mainHandler.post {
+                if (!updateDownloading) {
+                    hudView.statusHint = "发现新版本 ${info.versionName}，点屏幕更新"
+                    hudView.invalidate()
+                }
+            }
+        }.apply {
+            isDaemon = true
+            name = "hud-update-check"
+            start()
+        }
+    }
+
+    private fun startUpdateDownload() {
+        val info = updateInfo ?: return
+        if (updateDownloading) return
+        updateDownloading = true
+        hudView.statusHint = "正在下载更新…"
+        hudView.invalidate()
+        Thread {
+            val dest = File(cacheDir, "DolphinHud-update.apk")
+            val ok = UpdateChecker.download(info, dest) { percent ->
+                mainHandler.post {
+                    hudView.statusHint = "正在下载更新 $percent%"
+                    hudView.invalidate()
+                }
+            }
+            updateDownloading = false
+            mainHandler.post {
+                if (ok) {
+                    hudView.statusHint = "下载完成，正在打开安装…"
+                    hudView.invalidate()
+                    pendingInstallFile = dest
+                    installApk(dest)
+                } else {
+                    hudView.statusHint = "更新下载失败，点屏幕重试"
+                    hudView.invalidate()
+                }
+            }
+        }.apply {
+            isDaemon = true
+            name = "hud-update-download"
+            start()
+        }
+    }
+
+    private fun installApk(file: File) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !packageManager.canRequestPackageInstalls()
+        ) {
+            pendingInstallFile = file
+            hudView.statusHint = "请允许安装未知应用，返回后继续安装"
+            hudView.invalidate()
+            runCatching {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:$packageName")
+                    )
+                )
+            }
+            return
+        }
+        val installed = runCatching {
+            val uri = FileProvider.getUriForFile(
+                this,
+                "com.dolphin.hud.fileprovider",
+                file
+            )
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            true
+        }.getOrDefault(false)
+        if (!installed) {
+            hudView.statusHint = "无法打开安装器，请在应用设置里允许安装未知应用"
+            hudView.invalidate()
+        }
     }
 
     private fun showNoData() {

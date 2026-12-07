@@ -32,4 +32,6 @@ android {
 }
 
 dependencies {
+    // 仅用它的 FileProvider 给系统安装器递 APK 文件 URI。
+    implementation("androidx.core:core-ktx:1.17.0")
 }
