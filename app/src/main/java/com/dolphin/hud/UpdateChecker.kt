@@ -89,20 +89,48 @@ object UpdateChecker {
     /**
      * 下载 APK 到 [dest]，完成后校验清单里的大小与 SHA-256；
      * [onProgress] 回报 0–100 的百分比（总长度未知时不回报）。
-     * 校验失败会删掉文件并返回 false。
+     * 依次尝试清单里的直连地址和两个代理前缀（与 DolphinRange 同款，
+     * 国内网络下 GitHub 直连下载经常很慢甚至连不上）；
+     * 全部候选都失败或校验不通过才返回 false，并删掉残缺文件。
      */
     fun download(info: Info, dest: File, onProgress: (Int) -> Unit): Boolean {
         dest.parentFile?.mkdirs()
-        val connection = (URL(info.apkUrl).openConnection() as HttpURLConnection).apply {
+        val candidates = listOf(
+            info.apkUrl,
+            "https://ghfast.top/${info.apkUrl}",
+            "https://gh-proxy.com/${info.apkUrl}"
+        )
+        for (url in candidates) {
+            if (!downloadFrom(url, dest, onProgress)) continue
+            if (info.sizeBytes > 0L && dest.length() != info.sizeBytes) {
+                dest.delete()
+                continue
+            }
+            if (info.sha256.isNotBlank() &&
+                !sha256Hex(dest).equals(info.sha256, ignoreCase = true)
+            ) {
+                dest.delete()
+                continue
+            }
+            return true
+        }
+        dest.delete()
+        return false
+    }
+
+    private fun downloadFrom(url: String, dest: File, onProgress: (Int) -> Unit): Boolean {
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = DOWNLOAD_READ_TIMEOUT_MS
             instanceFollowRedirects = true
         }
-        if (connection.responseCode != HttpURLConnection.HTTP_OK) return false
+        if (runCatching { connection.responseCode }.getOrNull() != HttpURLConnection.HTTP_OK) {
+            return false
+        }
         val total = connection.contentLengthLong
         var written = 0L
         var lastPercent = -1
-        val ok = runCatching {
+        return runCatching {
             connection.inputStream.use { input ->
                 dest.outputStream().use { output ->
                     val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
@@ -123,21 +151,6 @@ object UpdateChecker {
             }
             true
         }.getOrDefault(false)
-        if (!ok) {
-            dest.delete()
-            return false
-        }
-        if (info.sizeBytes > 0L && dest.length() != info.sizeBytes) {
-            dest.delete()
-            return false
-        }
-        if (info.sha256.isNotBlank() &&
-            !sha256Hex(dest).equals(info.sha256, ignoreCase = true)
-        ) {
-            dest.delete()
-            return false
-        }
-        return true
     }
 
     fun sha256Hex(file: File): String {

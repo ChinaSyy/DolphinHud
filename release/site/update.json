@@ -1,8 +1,8 @@
 {
-  "versionCode": 3,
-  "versionName": "1.0.2",
-  "apkUrl": "https://github.com/ChinaSyy/DolphinHud/releases/download/v1.0.2/DolphinHud-v1.0.2.apk",
-  "sha256": "0c5b23030fc86397d2cf71b726c5edca3700497fd8cc6f3f1b3fa817f5eaa924",
-  "sizeBytes": 2461379,
-  "notes": "1. 修复在线更新查不到清单：补上 INTERNET 权限（1.0.1 缺失此权限，更新永远失败）\n2. 连接前先取消蓝牙发现，连接更快更稳\n3. 超速阈值可长按关掉（0=关闭）；副行补 km/h 单位，字号加大\n4. 其余同 1.0.1：正向显示直接看、变化即发低延迟推送"
+  "versionCode": 4,
+  "versionName": "1.0.3",
+  "apkUrl": "https://github.com/ChinaSyy/DolphinHud/releases/download/v1.0.3/DolphinHud-v1.0.3.apk",
+  "sha256": "54a8314764ed5504d1cdea1999e175c5bba9ef698e76f11469e8acd5e3bd9ee0",
+  "sizeBytes": 2461631,
+  "notes": "1. 更新下载走代理镜像兜底（直连/ghfast/gh-proxy 依次尝试），国内网络不再卡在 GitHub 直连\n2. 其余同 1.0.2：已补 INTERNET 权限、正向显示、连接前取消蓝牙发现、阈值可关"
 }
