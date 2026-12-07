@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<style>
+  html, body, #map { height: 100%; margin: 0; padding: 0; background: #000; }
+  #bar { position: absolute; top: 8px; left: 8px; right: 8px; z-index: 10; display: flex; gap: 6px; }
+  #q { flex: 1; font-size: 16px; padding: 9px 10px; border-radius: 6px; border: none; }
+  #go { font-size: 16px; padding: 9px 14px; border-radius: 6px; border: none; background: #39FF14; font-weight: bold; }
+  #card { position: absolute; left: 8px; right: 8px; bottom: 10px; z-index: 10; background: rgba(0,0,0,.78);
+          color: #39FF14; padding: 10px 14px; border-radius: 10px; font-size: 18px; text-align: center; line-height: 1.4; }
+  #err { position: absolute; inset: 0; display: none; z-index: 20; color: #ccc; background: #000;
+         font-size: 16px; padding: 24px; text-align: center; line-height: 1.7; }
+  .pos-arrow { font-size: 26px; color: #39FF14; text-align: center; text-shadow: 0 0 4px #000; }
+</style>
+<script>
+  window._AMapSecurityConfig = { securityJsCode: '__SEC_CODE__' };
+  window.__pendingPos = null;
+  window.__nativeUpdate = function (lng, lat, heading, speedKmh) {
+    window.__pendingPos = { lng: lng, lat: lat, heading: heading, speedKmh: speedKmh };
+    if (window.__onNativePos) window.__onNativePos(window.__pendingPos);
+  };
+</script>
+<script src="https://webapi.amap.com/maps?v=2.0&key=__AMAP_KEY__&plugin=AMap.Driving,AMap.PlaceSearch"></script>
+</head>
+<body>
+<div id="map"></div>
+<div id="bar">
+  <input id="q" type="text" placeholder="输入目的地，如 市民中心">
+  <button id="go" type="button">导航</button>
+</div>
+<div id="card">等待定位…</div>
+<div id="err">高德地图加载失败。<br>请确认已在设置里填入有效的 Web端(JS API) Key 与安全码，<br>并检查网络后重试。</div>
+<script>
+(function () {
+  var map = null, marker = null, routeLine = null;
+  var route = null, flat = [], cum = [];
+  var curPos = null, curHeading = 0, curSpeed = 0;
+
+  function $(id) { return document.getElementById(id); }
+  function distM(a, b) {
+    var R = 6371000;
+    var dLat = (b[1] - a[1]) * Math.PI / 180;
+    var dLng = (b[0] - a[0]) * Math.PI / 180;
+    var h = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(a[1] * Math.PI / 180) * Math.cos(b[1] * Math.PI / 180) *
+      Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+  }
+  function fmtDist(m) {
+    if (m == null || isNaN(m)) return "";
+    if (m < 1000) return Math.round(m) + "米";
+    return (m / 1000).toFixed(1) + "公里";
+  }
+
+  function init() {
+    if (typeof AMap === "undefined") {
+      $("err").style.display = "block";
+      $("card").textContent = "地图加载失败，请点右上角打开设置检查 Key";
+      return;
+    }
+    map = new AMap.Map("map", { zoom: 16, viewMode: "2D", center: [116.397428, 39.90923] });
+    marker = new AMap.Marker({
+      map: map,
+      position: [116.397428, 39.90923],
+      content: '<div class="pos-arrow" id="posArrow">▲</div>',
+      offset: new AMap.Pixel(-13, -13)
+    });
+    $("go").addEventListener("click", function () {
+      var dest = $("q").value.trim();
+      if (dest) planRoute(dest);
+    });
+    if (window.__pendingPos) applyPos(window.__pendingPos);
+  }
+
+  function planRoute(destName) {
+    if (!curPos) { $("card").textContent = "等待定位…"; return; }
+    $("card").textContent = "正在规划路线…";
+    var ps = new AMap.PlaceSearch({ pageSize: 1 });
+    ps.search(destName, function (status, result) {
+      if (status !== "complete" || !result.poiList || !result.poiList.pois.length) {
+        $("card").textContent = "没找到目的地：" + destName;
+        return;
+      }
+      var dest = result.poiList.pois[0].location;
+      var driving = new AMap.Driving({ policy: AMap.DrivingPolicy && AMap.DrivingPolicy.LEAST_TIME });
+      driving.search(curPos, dest, function (s, r) {
+        if (s !== "complete" || !r.routes || !r.routes.length) {
+          $("card").textContent = "路线规划失败，请重试";
+          return;
+        }
+        drawRoute(r.routes[0]);
+      });
+    });
+  }
+
+  function drawRoute(rt) {
+    route = rt;
+    flat = []; cum = [];
+    var acc = 0;
+    rt.steps.forEach(function (st) {
+      (st.path || []).forEach(function (p) {
+        var pt = [p.lng, p.lat];
+        if (flat.length) acc += distM(flat[flat.length - 1], pt);
+        flat.push(pt);
+        cum.push(acc);
+      });
+    });
+    if (routeLine) routeLine.setMap(null);
+    routeLine = new AMap.Polyline({
+      map: map, path: flat, strokeColor: "#39FF14", strokeWeight: 6, strokeOpacity: 0.9
+    });
+    try { map.setFitView([routeLine]); } catch (e) { }
+    updateCard();
+  }
+
+  function matchedDistance() {
+    if (!flat.length || !curPos) return -1;
+    var best = Infinity, bestAcc = 0;
+    for (var i = 0; i < flat.length - 1; i++) {
+      var a = flat[i], b = flat[i + 1];
+      var dx = b[0] - a[0], dy = b[1] - a[1];
+      var len2 = dx * dx + dy * dy;
+      var t = 0;
+      if (len2 > 0) {
+        t = ((curPos[0] - a[0]) * dx + (curPos[1] - a[1]) * dy) / len2;
+        t = Math.max(0, Math.min(1, t));
+      }
+      var px = a[0] + dx * t, py = a[1] + dy * t;
+      var d = distM(px, [curPos[0], curPos[1]]);
+      if (d < best) {
+        best = d;
+        bestAcc = cum[i] + (cum[i + 1] - cum[i]) * t;
+      }
+    }
+    return bestAcc;
+  }
+
+  function updateCard() {
+    if (!curPos) return;
+    if (!route) {
+      $("card").textContent = "已定位 · 输入目的地开始导航";
+      return;
+    }
+    var matched = matchedDistance();
+    if (matched < 0) return;
+    var boundary = 0, nextStep = null;
+    for (var i = 0; i < route.steps.length; i++) {
+      boundary += (route.steps[i].distance || 0);
+      if (matched < boundary) { nextStep = route.steps[i]; break; }
+    }
+    var remainTotal = Math.max(0, (route.distance || 0) - matched);
+    if (!nextStep) {
+      $("card").textContent = "已到达目的地附近";
+      return;
+    }
+    var instr = nextStep.instruction || "";
+    var toTurn = Math.max(0, boundary - matched);
+    var road = nextStep.road ? ("进入" + nextStep.road + " ") : "";
+    $("card").textContent = fmtDist(toTurn) + "后 " + instr + road + " · 全程剩" + fmtDist(remainTotal);
+  }
+
+  function applyPos(p) {
+    curPos = [p.lng, p.lat];
+    curHeading = p.heading || 0;
+    curSpeed = p.speedKmh || 0;
+    if (!marker) return;
+    marker.setPosition(curPos);
+    var el = document.getElementById("posArrow");
+    if (el) el.style.transform = "rotate(" + curHeading + "deg)";
+    try {
+      if (typeof map.setRotation === "function") map.setRotation((360 - curHeading) % 360);
+    } catch (e) { }
+    try { map.setCenter(curPos); } catch (e) { }
+    updateCard();
+  }
+
+  window.__onNativePos = applyPos;
+  if (document.readyState === "complete") init();
+  else window.addEventListener("load", init);
+})();
+</script>
+</body>
+</html>

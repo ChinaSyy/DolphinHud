@@ -15,10 +15,13 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.widget.EditText
+import android.widget.LinearLayout
 import androidx.core.content.FileProvider
 import org.json.JSONObject
 import java.io.File
@@ -98,6 +101,19 @@ class MainActivity : Activity() {
                 }
             }
         }
+        // 右上角是设置入口（与长按调阈值、点屏幕更新互不冲突）。
+        hudView.setOnTouchListener { v, event ->
+            if (event.action == MotionEvent.ACTION_UP &&
+                event.x > v.width * 0.90f && event.y < v.height * 0.14f
+            ) {
+                showAmapSettingsDialog(this) {
+                    startActivity(Intent(this, MapNavActivity::class.java))
+                }
+                true
+            } else {
+                false
+            }
+        }
         setContentView(hudView)
         enterImmersive()
 
@@ -107,6 +123,11 @@ class MainActivity : Activity() {
             startOrPick()
         }
         checkForUpdateOnce()
+        if (prefs.getBoolean(KEY_MAP_MODE, false) &&
+            !prefs.getString(KEY_AMAP_KEY, "").isNullOrBlank()
+        ) {
+            startActivity(Intent(this, MapNavActivity::class.java))
+        }
     }
 
     override fun onResume() {
@@ -424,13 +445,53 @@ class MainActivity : Activity() {
         }
     }
 
-    private companion object {
+    companion object {
         const val PREFS_NAME = "dolphin_hud"
         const val KEY_MAC = "mac"
         const val KEY_THRESHOLD = "threshold"
+        const val KEY_AMAP_KEY = "amap_key"
+        const val KEY_AMAP_SECRET = "amap_sec"
+        const val KEY_MAP_MODE = "map_mode"
         const val DEFAULT_THRESHOLD_KMH = 120
         const val REQUEST_BLUETOOTH = 1001
         const val STALE_MS = 5_000L
         const val STALE_TICK_MS = 250L
+
+        /** 高德地图模式设置：填 Web端(JS API) Key 与安全码，只存本机偏好，不上传。 */
+        fun showAmapSettingsDialog(activity: Activity, onEnterMap: () -> Unit) {
+            val prefs = activity.getSharedPreferences(PREFS_NAME, Activity.MODE_PRIVATE)
+            val keyInput = EditText(activity).apply {
+                hint = "高德 Web端(JS API) Key"
+                setText(prefs.getString(KEY_AMAP_KEY, "").orEmpty())
+            }
+            val secInput = EditText(activity).apply {
+                hint = "安全码 securityJsCode"
+                setText(prefs.getString(KEY_AMAP_SECRET, "").orEmpty())
+            }
+            val pad = (24 * activity.resources.displayMetrics.density).toInt()
+            val layout = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(pad, pad, pad, 0)
+                addView(keyInput)
+                addView(secInput)
+            }
+            fun save(mapMode: Boolean) {
+                prefs.edit()
+                    .putString(KEY_AMAP_KEY, keyInput.text.toString().trim())
+                    .putString(KEY_AMAP_SECRET, secInput.text.toString().trim())
+                    .putBoolean(KEY_MAP_MODE, mapMode)
+                    .apply()
+            }
+            AlertDialog.Builder(activity)
+                .setTitle("高德地图模式设置")
+                .setView(layout)
+                .setPositiveButton("保存并进入地图") { _, _ ->
+                    save(true)
+                    onEnterMap()
+                }
+                .setNeutralButton("保存并返回HUD") { _, _ -> save(false) }
+                .setNegativeButton("取消", null)
+                .show()
+        }
     }
 }
